@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.service.voice.VoiceInteractionService;
+import android.speech.RecognizerIntent;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -20,6 +21,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.Locale;
 import org.json.JSONObject;
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
@@ -30,6 +32,8 @@ public class MainActivity extends Activity {
     private static final int CONTACT_REQUEST = 44;
     private static final int NOTIFICATION_REQUEST = 45;
     private static final int CAMERA_REQUEST = 46;
+    private static final int SPEECH_REQUEST = 99;
+    private VoiceCommandRouter commandRouter;
     private TextView status;
 
     @Override
@@ -149,6 +153,12 @@ public class MainActivity extends Activity {
             reliabilityCenter,
             matchWrap()
         );
+
+        Button speakButton = button(
+            "🎙️ TAP TO TALK / TEST VOICE"
+        );
+        speakButton.setOnClickListener(v -> launchSpeechRecognizer());
+        root.addView(speakButton, matchWrap());
 
         Button readinessCheck = button(
             "RUN FIRST-RUN READINESS CHECK"
@@ -661,5 +671,47 @@ public class MainActivity extends Activity {
             "\nVoice Language: " + voiceLanguageMode().toUpperCase(Locale.ROOT) +
             "\nLaptop Bridge: " + (BridgeClient.isConfigured(this) ? "PAIRED" : "NOT PAIRED")
         );
+    }
+
+    private void launchSpeechRecognizer() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_REQUEST);
+            return;
+        }
+        try {
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            String languageMode = voiceLanguageMode();
+            if ("bn".equals(languageMode)) {
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
+            } else if ("en".equals(languageMode)) {
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+            }
+            intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a command e.g. 'open Chrome on laptop'...");
+            startActivityForResult(intent, SPEECH_REQUEST);
+        } catch (Exception e) {
+            if (status != null) {
+                status.setText("Speech recognizer unavailable on this device.");
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == SPEECH_REQUEST && resultCode == RESULT_OK && data != null) {
+            ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (results != null && !results.isEmpty()) {
+                String spoken = results.get(0);
+                if (commandRouter == null) {
+                    commandRouter = new VoiceCommandRouter(this);
+                }
+                if (status != null) {
+                    status.setText("🎙️ You said: \"" + spoken + "\"\nExecuting command...");
+                }
+                commandRouter.execute(spoken, "cirilla");
+            }
+        }
     }
 }

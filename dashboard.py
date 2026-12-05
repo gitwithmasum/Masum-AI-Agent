@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import json
 import os
+import shutil
+import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -256,6 +260,93 @@ async def api_status():
         "local_stt": local_stt,
         "local_time": datetime.now().astimezone().isoformat(),
     }
+
+
+_LAST_CPU_TIMES: tuple[int, int, int] | None = None
+_START_TIME = time.monotonic()
+
+
+def _read_system_telemetry() -> dict:
+    global _LAST_CPU_TIMES
+
+    ram_percent = 0
+    ram_used_gb = 0.0
+    ram_total_gb = 0.0
+    cpu_percent = 0.0
+
+    if os.name == "nt":
+        try:
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            mem = _MEMORYSTATUSEX()
+            mem.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)):
+                ram_percent = int(mem.dwMemoryLoad)
+                ram_total_gb = round(mem.ullTotalPhys / (1024**3), 1)
+                ram_used_gb = round((mem.ullTotalPhys - mem.ullAvailPhys) / (1024**3), 1)
+        except Exception:
+            pass
+
+        try:
+            class _FILETIME(ctypes.Structure):
+                _fields_ = [("dwLowDateTime", ctypes.c_uint32), ("dwHighDateTime", ctypes.c_uint32)]
+
+            def _ft_int(ft: _FILETIME) -> int:
+                return (ft.dwHighDateTime << 32) | ft.dwLowDateTime
+
+            idle_ft, kernel_ft, user_ft = _FILETIME(), _FILETIME(), _FILETIME()
+            if ctypes.windll.kernel32.GetSystemTimes(
+                ctypes.byref(idle_ft), ctypes.byref(kernel_ft), ctypes.byref(user_ft)
+            ):
+                idle = _ft_int(idle_ft)
+                kernel = _ft_int(kernel_ft)
+                user = _ft_int(user_ft)
+                if _LAST_CPU_TIMES is not None:
+                    prev_idle, prev_kernel, prev_user = _LAST_CPU_TIMES
+                    d_idle = idle - prev_idle
+                    d_total = (kernel - prev_kernel) + (user - prev_user)
+                    if d_total > 0:
+                        cpu_percent = round(max(0.0, min(100.0, (1.0 - (d_idle / d_total)) * 100.0)), 1)
+                _LAST_CPU_TIMES = (idle, kernel, user)
+        except Exception:
+            pass
+
+    disk_percent = 0
+    disk_free_gb = 0.0
+    try:
+        du = shutil.disk_usage(Path(__file__).resolve().anchor or ".")
+        if du.total > 0:
+            disk_percent = round((du.used / du.total) * 100, 1)
+            disk_free_gb = round(du.free / (1024**3), 1)
+    except Exception:
+        pass
+
+    return {
+        "cpu_percent": cpu_percent,
+        "ram_percent": ram_percent,
+        "ram_used_gb": ram_used_gb,
+        "ram_total_gb": ram_total_gb,
+        "disk_percent": disk_percent,
+        "disk_free_gb": disk_free_gb,
+        "uptime_seconds": int(time.monotonic() - _START_TIME),
+        "hostname": socket.gethostname(),
+    }
+
+
+@app.get("/api/telemetry")
+async def api_telemetry():
+    return await asyncio.to_thread(_read_system_telemetry)
 
 
 @app.get("/api/agents")

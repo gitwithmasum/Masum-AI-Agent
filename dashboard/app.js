@@ -1438,3 +1438,285 @@ setInterval(loadStatus,30000);
     setWakeBadge("off",personaName().toUpperCase() + " OFF");
   }
 })();
+
+// Jarvis AI Core HUD Controller
+(function(){
+  const hudSection = document.querySelector("#hud");
+  if(!hudSection) return;
+
+  const coreBtn = document.querySelector("#hudCoreBtn");
+  const coreTitle = document.querySelector("#hudCoreTitle");
+  const coreSub = document.querySelector("#hudCoreSub");
+  const personaTag = document.querySelector("#hudPersonaTag");
+  const stateTag = document.querySelector("#hudStateTag");
+  const userText = document.querySelector("#hudUserText");
+  const aiLabel = document.querySelector("#hudAiLabel");
+  const aiText = document.querySelector("#hudAiText");
+  const hudLog = document.querySelector("#hudLog");
+  const waveCanvas = document.querySelector("#hudWaveform");
+
+  const toggleWakeBtn = document.querySelector("#hudToggleWake");
+  const toggleSpeakBtn = document.querySelector("#hudToggleSpeak");
+  const switchPersonaBtn = document.querySelector("#hudSwitchPersona");
+  const fullscreenBtn = document.querySelector("#hudFullscreenBtn");
+
+  const voiceBtn = document.querySelector("#voiceBtn");
+  const voiceStateEl = document.querySelector("#voiceState");
+  const wakeModeEl = document.querySelector("#wakeMode");
+  const speakRepliesEl = document.querySelector("#speakReplies");
+  const personaEl = document.querySelector("#voicePersona");
+  const chatInput = document.querySelector("#chatInput");
+  const chatForm = document.querySelector("#chatForm");
+  const messagesEl = document.querySelector("#messages");
+
+  let hudMode = "idle";
+  let wavePhase = 0;
+
+  function activePersonaName(){
+    return personaEl && personaEl.value === "geralt" ? "Geralt" : "Cirilla";
+  }
+
+  function addHudLog(tag, text){
+    if(!hudLog || !text) return;
+    const item = document.createElement("div");
+    item.className = "hud-log-item";
+    const small = document.createElement("small");
+    small.textContent = tag + " • " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+    const span = document.createElement("span");
+    span.textContent = text.length > 120 ? text.slice(0, 117) + "..." : text;
+    item.append(small, span);
+    hudLog.prepend(item);
+    while(hudLog.children.length > 18){
+      hudLog.removeChild(hudLog.lastChild);
+    }
+  }
+
+  function syncControls(){
+    const name = activePersonaName();
+    if(coreTitle) coreTitle.textContent = name.toUpperCase();
+    if(personaTag) personaTag.textContent = name.toUpperCase() + " AI CORE";
+    if(aiLabel) aiLabel.textContent = name.toUpperCase();
+    if(coreSub) coreSub.textContent = "TAP OR SAY HEY " + name.toUpperCase();
+    if(switchPersonaBtn) switchPersonaBtn.textContent = "Persona: " + name;
+    if(toggleWakeBtn && wakeModeEl) toggleWakeBtn.textContent = "Wake Mode: " + (wakeModeEl.checked ? "ON" : "OFF");
+    if(toggleSpeakBtn && speakRepliesEl) toggleSpeakBtn.textContent = "Speak Replies: " + (speakRepliesEl.checked ? "ON" : "OFF");
+  }
+
+  function setHudVisualState(mode, label){
+    hudMode = mode;
+    if(coreBtn){
+      coreBtn.classList.remove("listening", "processing", "speaking");
+      if(mode !== "idle") coreBtn.classList.add(mode);
+    }
+    if(stateTag) stateTag.textContent = (label || mode).toUpperCase();
+  }
+
+  function formatUptime(sec){
+    const h = String(Math.floor(sec / 3600)).padStart(2, "0");
+    const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+    const s = String(sec % 60).padStart(2, "0");
+    return `${h}:${m}:${s}`;
+  }
+
+  async function refreshTelemetry(){
+    if(!hudSection.classList.contains("active")) return;
+    try{
+      const t = await api("/api/telemetry");
+      const setBar = (valId, barId, pct) => {
+        const v = document.querySelector(valId);
+        const b = document.querySelector(barId);
+        if(v) v.textContent = pct + "%";
+        if(b) b.style.width = Math.min(100, Math.max(0, pct)) + "%";
+      };
+      setBar("#hudCpuVal", "#hudCpuBar", t.cpu_percent || 0);
+      setBar("#hudRamVal", "#hudRamBar", t.ram_percent || 0);
+      setBar("#hudDiskVal", "#hudDiskBar", t.disk_percent || 0);
+      const up = document.querySelector("#hudUptime");
+      if(up) up.textContent = formatUptime(t.uptime_seconds || 0);
+      const host = document.querySelector("#hudHost");
+      if(host) host.textContent = (t.hostname || "LOCALHOST").toUpperCase();
+    }catch(e){}
+
+    if(state.status){
+      const d = state.status;
+      const setNode = (id, text, cls) => {
+        const el = document.querySelector(id);
+        if(!el) return;
+        el.textContent = text;
+        el.className = cls || "";
+      };
+      setNode("#hudOllamaState", d.ollama && d.ollama.online ? "ONLINE" : "OFFLINE", d.ollama && d.ollama.online ? "" : "off");
+      setNode("#hudSttState", d.local_stt && d.local_stt.online ? "ONLINE" : "STANDBY", d.local_stt && d.local_stt.online ? "" : "warn");
+      setNode("#hudGmailState", d.gmail && d.gmail.authorized ? "READY" : "SETUP", d.gmail && d.gmail.authorized ? "" : "warn");
+      setNode("#hudAutoState", `${(d.automation && d.automation.enabled) || 0} ACTIVE`, "");
+    }
+  }
+
+  function speakHudText(text){
+    if(!("speechSynthesis" in window) || !speakRepliesEl || !speakRepliesEl.checked) return;
+    try{
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.98;
+      setHudVisualState("speaking", "SPEAKING");
+      u.onend = function(){ setHudVisualState("idle", "STANDBY"); };
+      window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+
+  function runHudPrompt(prompt){
+    const text = (prompt || "").trim();
+    if(!text) return;
+    if(userText) userText.textContent = text;
+    addHudLog("YOU", text);
+
+    const lower = text.toLowerCase();
+    if(/how are you|kemon acho/.test(lower)){
+      const reply = `I am online and running at peak capacity. All local systems are nominal. How can I assist you?`;
+      if(aiText) aiText.textContent = reply;
+      addHudLog(activePersonaName().toUpperCase(), reply);
+      speakHudText(reply);
+      return;
+    }
+    if(/what('s| is) the time|time now|koyta baje/.test(lower)){
+      const nowStr = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
+      const reply = `The current local time is ${nowStr}.`;
+      if(aiText) aiText.textContent = reply;
+      addHudLog(activePersonaName().toUpperCase(), reply);
+      speakHudText(reply);
+      return;
+    }
+    if(/^(good ?bye|bye|see you|sleep)$/.test(lower.replace(/[!?.]/g,""))){
+      const reply = `Goodbye. Standing by whenever you need me.`;
+      if(aiText) aiText.textContent = reply;
+      addHudLog(activePersonaName().toUpperCase(), reply);
+      speakHudText(reply);
+      if(wakeModeEl && wakeModeEl.checked){
+        wakeModeEl.click();
+      }
+      return;
+    }
+
+    if(chatInput && chatForm){
+      setHudVisualState("processing", "THINKING");
+      if(aiText) aiText.textContent = "Routing to multi-agent core...";
+      chatInput.value = text;
+      chatForm.dispatchEvent(new Event("submit", {cancelable:true, bubbles:true}));
+    }
+  }
+
+  if(coreBtn && voiceBtn){
+    coreBtn.addEventListener("click", function(){
+      voiceBtn.click();
+    });
+  }
+
+  document.querySelectorAll("[data-hud-prompt]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      runHudPrompt(btn.getAttribute("data-hud-prompt"));
+    });
+  });
+
+  if(toggleWakeBtn && wakeModeEl){
+    toggleWakeBtn.addEventListener("click", function(){
+      wakeModeEl.click();
+      syncControls();
+    });
+  }
+  if(toggleSpeakBtn && speakRepliesEl){
+    toggleSpeakBtn.addEventListener("click", function(){
+      speakRepliesEl.click();
+      syncControls();
+    });
+  }
+  if(switchPersonaBtn && personaEl){
+    switchPersonaBtn.addEventListener("click", function(){
+      personaEl.value = personaEl.value === "cirilla" ? "geralt" : "cirilla";
+      personaEl.dispatchEvent(new Event("change"));
+      syncControls();
+    });
+  }
+  if(fullscreenBtn){
+    fullscreenBtn.addEventListener("click", function(){
+      if(!document.fullscreenElement){
+        document.documentElement.requestFullscreen().catch(function(){});
+      }else{
+        document.exitFullscreen().catch(function(){});
+      }
+    });
+  }
+
+  if(voiceStateEl && "MutationObserver" in window){
+    new MutationObserver(function(){
+      const st = (voiceStateEl.textContent || "").toUpperCase();
+      if(st.includes("LISTEN") || st.includes("RECORD")){
+        setHudVisualState("listening", "LISTENING");
+      }else if(st.includes("TRANSCRIB") || st.includes("PROCESS")){
+        setHudVisualState("processing", "PROCESSING");
+      }else if(st.includes("SPEAK")){
+        setHudVisualState("speaking", "SPEAKING");
+      }else{
+        setHudVisualState("idle", "STANDBY");
+      }
+      syncControls();
+    }).observe(voiceStateEl, {childList:true, characterData:true, subtree:true});
+  }
+
+  if(messagesEl && "MutationObserver" in window){
+    new MutationObserver(function(){
+      const userNodes = messagesEl.querySelectorAll(".user-message p");
+      if(userNodes.length && userText){
+        const latestUser = userNodes[userNodes.length - 1].textContent || "";
+        if(latestUser && userText.textContent !== latestUser){
+          userText.textContent = latestUser;
+          addHudLog("YOU", latestUser);
+        }
+      }
+      const agentNodes = messagesEl.querySelectorAll(".agent-message p");
+      if(agentNodes.length && aiText){
+        const latestAi = agentNodes[agentNodes.length - 1].textContent || "";
+        if(latestAi && !latestAi.startsWith("Routing request") && aiText.textContent !== latestAi){
+          aiText.textContent = latestAi;
+          addHudLog(activePersonaName().toUpperCase(), latestAi);
+          setHudVisualState("idle", "STANDBY");
+        }
+      }
+    }).observe(messagesEl, {childList:true, subtree:true});
+  }
+
+  function drawWaveform(){
+    if(waveCanvas && hudSection.classList.contains("active")){
+      const ctx = waveCanvas.getContext("2d");
+      const w = waveCanvas.width;
+      const h = waveCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const amp = hudMode === "listening" ? 20 : hudMode === "speaking" ? 24 : hudMode === "processing" ? 12 : 4;
+      const speed = hudMode === "idle" ? 0.04 : 0.14;
+      wavePhase += speed;
+
+      ctx.beginPath();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = hudMode === "listening" ? "#79f2b2" : hudMode === "processing" ? "#fbbf24" : "#67e8ff";
+      for(let x = 0; x <= w; x += 4){
+        const norm = x / w;
+        const env = Math.sin(norm * Math.PI);
+        const y = h / 2 + Math.sin(x * 0.045 + wavePhase) * amp * env * (0.65 + 0.35 * Math.cos(x * 0.018 - wavePhase * 0.7));
+        if(x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    requestAnimationFrame(drawWaveform);
+  }
+
+  syncControls();
+  refreshTelemetry();
+  setInterval(refreshTelemetry, 2500);
+  requestAnimationFrame(drawWaveform);
+
+  if(new URLSearchParams(window.location.search).get("mode") === "hud"){
+    setView("hud");
+    refreshTelemetry();
+  }
+})();

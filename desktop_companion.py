@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import ctypes
 import hashlib
 import hmac
@@ -43,8 +44,16 @@ MODEL_DIR = APP_DATA_DIR / "models"
 CONFIG_PATH = APP_DATA_DIR / "companion-config.json"
 LOG_PATH = APP_DATA_DIR / "companion.log"
 
-APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
-MODEL_DIR.mkdir(parents=True, exist_ok=True)
+try:
+    APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    APP_DATA_DIR = Path(__file__).resolve().parent / "data" / "desktop_data"
+    MODEL_DIR = APP_DATA_DIR / "models"
+    CONFIG_PATH = APP_DATA_DIR / "companion-config.json"
+    LOG_PATH = APP_DATA_DIR / "companion.log"
+    APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
 logging.basicConfig(
     filename=LOG_PATH,
@@ -677,6 +686,53 @@ def handle_command(raw_text: str) -> None:
         set_config_value("wake_enabled", False)
         return
 
+    if command in {
+        "how are you",
+        "how are you doing",
+        "are you there",
+        "কেমন আছো",
+    }:
+        speak(f"{persona_name()} is online and all systems are nominal. How can I help you?")
+        return
+
+    if any(
+        phrase in command
+        for phrase in (
+            "what is the time",
+            "whats the time",
+            "what's the time",
+            "what time is it",
+            "time now",
+            "কয়টা বাজে",
+            "এখন কয়টা বাজে",
+        )
+    ):
+        speak("The current time is " + time.strftime("%I:%M %p").lstrip("0") + ".")
+        return
+
+    if any(
+        phrase in command
+        for phrase in (
+            "what is the date",
+            "whats the date",
+            "what's the date",
+            "todays date",
+            "today's date",
+            "আজকের তারিখ",
+        )
+    ):
+        speak("Today is " + time.strftime("%A, %B %d, %Y") + ".")
+        return
+
+    if command in {"open hud", "open jarvis hud", "open ai core", "show hud"}:
+        open_jarvis_hud()
+        speak("Opening the AI Core HUD.")
+        return
+
+    if command in {"good bye", "goodbye", "bye", "see you"}:
+        speak("Goodbye. Standing by whenever you need me.")
+        return
+
     ok, answer, _agents = ask_unified_brain(raw_text)
     if ok:
         speak(answer)
@@ -699,6 +755,21 @@ def lan_ip_address() -> str:
         sock.close()
 
 
+def all_lan_ips() -> list[str]:
+    ips: list[str] = []
+    primary = lan_ip_address()
+    if primary and not primary.startswith("127."):
+        ips.append(primary)
+    try:
+        _, _, host_ips = socket.gethostbyname_ex(socket.gethostname())
+        for ip in host_ips:
+            if not ip.startswith("127.") and ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+    return ips or ["127.0.0.1"]
+
+
 def bridge_pairing_path() -> Path:
     return APP_DATA_DIR / "mobile-bridge-pairing.txt"
 
@@ -706,9 +777,17 @@ def bridge_pairing_path() -> Path:
 def write_bridge_pairing_info() -> Path:
     port = int(config.get("bridge_port") or BRIDGE_PORT)
     path = bridge_pairing_path()
+    ips = all_lan_ips()
+    primary_ip = ips[0] if ips else "127.0.0.1"
+    alt_text = ""
+    if len(ips) > 1:
+        alt_urls = ", ".join(f"http://{ip}:{port}" for ip in ips[1:])
+        alt_text = f"Alternative URLs (if multi-network): {alt_urls}\n"
+
     path.write_text(
         "Masum AI Agent Mobile ↔ Laptop Pairing\n"
-        f"Bridge URL: http://{lan_ip_address()}:{port}\n"
+        f"Bridge URL: http://{primary_ip}:{port}\n"
+        f"{alt_text}"
         f"Pairing Key: {config.get('bridge_secret', '')}\n\n"
         "Use only on a trusted private Wi-Fi network. "
         "The key authenticates commands with HMAC-SHA256 and is never sent directly.\n"
@@ -716,7 +795,406 @@ def write_bridge_pairing_info() -> Path:
         "laptop local Ollama multi-agent core.\n",
         encoding="utf-8",
     )
+    generate_pairing_qr_image()
+    generate_pairing_html()
     return path
+
+
+def bridge_pairing_qr_path() -> Path:
+    return APP_DATA_DIR / "mobile-pairing-qr.png"
+
+
+def bridge_pairing_html_path() -> Path:
+    return APP_DATA_DIR / "mobile-pairing-qr.html"
+
+
+def generate_pairing_qr_image() -> Path | None:
+    try:
+        import qrcode
+    except ImportError:
+        logging.warning("qrcode package is not installed.")
+        return None
+
+    try:
+        port = int(config.get("bridge_port") or BRIDGE_PORT)
+        ips = all_lan_ips()
+        primary_ip = ips[0] if ips else "127.0.0.1"
+        secret = str(config.get("bridge_secret") or "").strip()
+
+        qr_data = json.dumps({
+            "app": "Masum AI Agent",
+            "url": f"http://{primary_ip}:{port}",
+            "secret": secret,
+        }, separators=(',', ':'))
+
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=8,
+            border=2,
+        )
+        qr.add_data(qr_data)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="#0a192f", back_color="#ffffff")
+
+        qr_path = bridge_pairing_qr_path()
+        img.save(str(qr_path))
+        return qr_path
+    except Exception:
+        logging.exception("Could not generate pairing QR code.")
+        return None
+
+
+def generate_pairing_html() -> Path:
+    qr_path = generate_pairing_qr_image()
+    port = int(config.get("bridge_port") or BRIDGE_PORT)
+    ips = all_lan_ips()
+    primary_ip = ips[0] if ips else "127.0.0.1"
+    secret = str(config.get("bridge_secret") or "").strip()
+    bridge_url = f"http://{primary_ip}:{port}"
+
+    b64_qr = ""
+    if qr_path and qr_path.exists():
+        try:
+            b64_qr = base64.b64encode(qr_path.read_bytes()).decode("ascii")
+        except Exception:
+            pass
+
+    html_path = bridge_pairing_html_path()
+    html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Masum AI Agent — Mobile Pairing</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: linear-gradient(135deg, #090d16 0%, #111a2e 100%);
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }}
+    .card {{
+      background: rgba(18, 26, 44, 0.95);
+      border: 1px solid rgba(103, 232, 255, 0.3);
+      border-radius: 20px;
+      padding: 32px 28px;
+      max-width: 440px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6), 0 0 30px rgba(103, 232, 255, 0.1);
+    }}
+    h1 {{
+      font-size: 22px;
+      color: #67e8ff;
+      margin-bottom: 6px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }}
+    p.sub {{
+      font-size: 13px;
+      color: #94a3b8;
+      margin-bottom: 20px;
+    }}
+    .qr-container {{
+      background: #ffffff;
+      padding: 14px;
+      border-radius: 16px;
+      display: inline-block;
+      margin-bottom: 20px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }}
+    .qr-container img {{
+      display: block;
+      width: 240px;
+      height: 240px;
+      border-radius: 8px;
+    }}
+    .field {{
+      text-align: left;
+      margin-bottom: 14px;
+    }}
+    label {{
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #79f2b2;
+      display: block;
+      margin-bottom: 4px;
+    }}
+    .input-group {{
+      display: flex;
+      background: #0d1424;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      overflow: hidden;
+    }}
+    input {{
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: #f1f5f9;
+      font-size: 13px;
+      padding: 10px 12px;
+      font-family: monospace;
+      outline: none;
+    }}
+    button.copy {{
+      background: #1e293b;
+      border: none;
+      color: #67e8ff;
+      padding: 0 16px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }}
+    button.copy:hover {{
+      background: #334155;
+    }}
+    .badge {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #79f2b2;
+      background: rgba(121, 242, 178, 0.1);
+      padding: 6px 14px;
+      border-radius: 20px;
+      margin-top: 8px;
+    }}
+    .badge::before {{
+      content: '';
+      width: 8px;
+      height: 8px;
+      background: #79f2b2;
+      border-radius: 50%;
+    }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>📱 Mobile ↔ Laptop Pairing</h1>
+    <p class="sub">Scan this QR code with your phone or copy details to connect</p>
+    <div class="qr-container">
+      <img src="data:image/png;base64,{b64_qr}" alt="Pairing QR Code">
+    </div>
+    <div class="field">
+      <label>Bridge URL</label>
+      <div class="input-group">
+        <input type="text" id="url" value="{bridge_url}" readonly>
+        <button class="copy" onclick="copyField('url', this)">Copy</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Pairing Key</label>
+      <div class="input-group">
+        <input type="text" id="key" value="{secret}" readonly>
+        <button class="copy" onclick="copyField('key', this)">Copy</button>
+      </div>
+    </div>
+    <div class="badge">Bridge Online on Port {port}</div>
+  </div>
+  <script>
+    function copyField(id, btn) {{
+      const input = document.getElementById(id);
+      input.select();
+      navigator.clipboard.writeText(input.value);
+      const original = btn.innerText;
+      btn.innerText = 'Copied!';
+      setTimeout(() => btn.innerText = original, 1500);
+    }}
+  </script>
+</body>
+</html>"""
+    html_path.write_text(html_content, encoding="utf-8")
+    return html_path
+
+
+def show_pairing_qr_popup(_icon=None, _item=None) -> None:
+    threading.Thread(target=_display_qr_gui, daemon=True).start()
+
+
+def _display_qr_gui() -> None:
+    html_path = generate_pairing_html()
+    qr_path = bridge_pairing_qr_path()
+    port = int(config.get("bridge_port") or BRIDGE_PORT)
+    ips = all_lan_ips()
+    primary_ip = ips[0] if ips else "127.0.0.1"
+    secret = str(config.get("bridge_secret") or "").strip()
+    bridge_url = f"http://{primary_ip}:{port}"
+
+    try:
+        import tkinter as tk
+        from PIL import Image, ImageTk
+
+        root = tk.Tk()
+        root.title("Masum AI Agent — Mobile Pairing QR")
+        root.geometry("420x580")
+        root.resizable(False, False)
+        root.configure(bg="#0c1524")
+        root.attributes("-topmost", True)
+
+        root.update_idletasks()
+        x = (root.winfo_screenwidth() - 420) // 2
+        y = (root.winfo_screenheight() - 580) // 2
+        root.geometry(f"+{x}+{y}")
+
+        title_lbl = tk.Label(
+            root,
+            text="📱 Mobile ↔ Laptop Pairing",
+            font=("Segoe UI", 14, "bold"),
+            fg="#67e8ff",
+            bg="#0c1524",
+            pady=8,
+        )
+        title_lbl.pack()
+
+        sub_lbl = tk.Label(
+            root,
+            text="Scan QR code with your phone camera to connect",
+            font=("Segoe UI", 9),
+            fg="#94a3b8",
+            bg="#0c1524",
+        )
+        sub_lbl.pack()
+
+        if qr_path and qr_path.exists():
+            img = Image.open(qr_path)
+            img = img.resize((230, 230), Image.Resampling.LANCZOS)
+            photo = ImageTk.PhotoImage(img)
+            qr_lbl = tk.Label(root, image=photo, bg="#ffffff", padx=8, pady=8)
+            qr_lbl.image = photo
+            qr_lbl.pack(pady=10)
+
+        url_frame = tk.Frame(root, bg="#0c1524")
+        url_frame.pack(fill="x", padx=24, pady=4)
+        tk.Label(
+            url_frame,
+            text="BRIDGE URL:",
+            font=("Segoe UI", 8, "bold"),
+            fg="#79f2b2",
+            bg="#0c1524",
+        ).pack(anchor="w")
+
+        url_entry_frame = tk.Frame(url_frame, bg="#131e33")
+        url_entry_frame.pack(fill="x", pady=2)
+        url_var = tk.StringVar(value=bridge_url)
+        url_entry = tk.Entry(
+            url_entry_frame,
+            textvariable=url_var,
+            font=("Consolas", 9),
+            fg="#f1f5f9",
+            bg="#131e33",
+            relief="flat",
+        )
+        url_entry.pack(side="left", fill="x", expand=True, padx=6, pady=4)
+
+        def copy_url():
+            root.clipboard_clear()
+            root.clipboard_append(bridge_url)
+            copy_url_btn.config(text="Copied!")
+            root.after(1500, lambda: copy_url_btn.config(text="Copy"))
+
+        copy_url_btn = tk.Button(
+            url_entry_frame,
+            text="Copy",
+            font=("Segoe UI", 8, "bold"),
+            fg="#67e8ff",
+            bg="#1e2c45",
+            relief="flat",
+            cursor="hand2",
+            command=copy_url,
+        )
+        copy_url_btn.pack(side="right", padx=4, pady=2)
+
+        key_frame = tk.Frame(root, bg="#0c1524")
+        key_frame.pack(fill="x", padx=24, pady=4)
+        tk.Label(
+            key_frame,
+            text="PAIRING KEY:",
+            font=("Segoe UI", 8, "bold"),
+            fg="#79f2b2",
+            bg="#0c1524",
+        ).pack(anchor="w")
+
+        key_entry_frame = tk.Frame(key_frame, bg="#131e33")
+        key_entry_frame.pack(fill="x", pady=2)
+        key_var = tk.StringVar(value=secret)
+        key_entry = tk.Entry(
+            key_entry_frame,
+            textvariable=key_var,
+            font=("Consolas", 9),
+            fg="#f1f5f9",
+            bg="#131e33",
+            relief="flat",
+        )
+        key_entry.pack(side="left", fill="x", expand=True, padx=6, pady=4)
+
+        def copy_key():
+            root.clipboard_clear()
+            root.clipboard_append(secret)
+            copy_key_btn.config(text="Copied!")
+            root.after(1500, lambda: copy_key_btn.config(text="Copy"))
+
+        copy_key_btn = tk.Button(
+            key_entry_frame,
+            text="Copy",
+            font=("Segoe UI", 8, "bold"),
+            fg="#67e8ff",
+            bg="#1e2c45",
+            relief="flat",
+            cursor="hand2",
+            command=copy_key,
+        )
+        copy_key_btn.pack(side="right", padx=4, pady=2)
+
+        btn_frame = tk.Frame(root, bg="#0c1524")
+        btn_frame.pack(fill="x", padx=24, pady=12)
+
+        def open_in_browser():
+            try:
+                os.startfile(str(html_path))
+            except Exception:
+                pass
+
+        browser_btn = tk.Button(
+            btn_frame,
+            text="Open in Browser",
+            font=("Segoe UI", 9),
+            fg="#67e8ff",
+            bg="#172338",
+            relief="flat",
+            cursor="hand2",
+            command=open_in_browser,
+        )
+        browser_btn.pack(side="left", padx=4)
+
+        close_btn = tk.Button(
+            btn_frame,
+            text="Close",
+            font=("Segoe UI", 9),
+            fg="#94a3b8",
+            bg="#172338",
+            relief="flat",
+            cursor="hand2",
+            command=root.destroy,
+        )
+        close_btn.pack(side="right", padx=4)
+
+        root.mainloop()
+    except Exception:
+        logging.exception("Tkinter GUI failed; opening in browser.")
+        try:
+            os.startfile(str(html_path))
+        except Exception:
+            logging.exception("Could not open pairing HTML in browser.")
 
 
 
@@ -1205,20 +1683,27 @@ def verify_bridge_request(
     try:
         ts = int(timestamp)
     except (TypeError, ValueError):
+        logging.warning("Bridge auth rejected: invalid or missing timestamp '%s'", timestamp)
         return False
 
     now = int(time.time())
-    if abs(now - ts) > 60:
+    if abs(now - ts) > 300:
+        logging.warning(
+            "Bridge auth rejected: clock drift too large (phone=%s, laptop=%s, diff=%ss). Please sync device clocks.",
+            ts, now, abs(now - ts)
+        )
         return False
 
     if not re.fullmatch(r"[A-Za-z0-9-]{16,80}", nonce or ""):
+        logging.warning("Bridge auth rejected: invalid nonce '%s'", nonce)
         return False
 
     with BRIDGE_NONCE_LOCK:
-        expired = [key for key, value in BRIDGE_NONCES.items() if now - value > 120]
+        expired = [key for key, value in BRIDGE_NONCES.items() if now - value > 600]
         for key in expired:
             BRIDGE_NONCES.pop(key, None)
         if nonce in BRIDGE_NONCES:
+            logging.warning("Bridge auth rejected: duplicate nonce '%s'", nonce)
             return False
 
     canonical = (
@@ -1235,6 +1720,7 @@ def verify_bridge_request(
     ).hexdigest()
 
     if not hmac.compare_digest(expected, signature or ""):
+        logging.warning("Bridge auth rejected: HMAC signature mismatch. Verify pairing key matches laptop.")
         return False
 
     with BRIDGE_NONCE_LOCK:
@@ -1274,7 +1760,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.headers.get("X-Masum-Signature", ""),
             body,
         ):
-            self._json(401, {"ok": False, "message": "Bridge authentication failed."})
+            self._json(401, {"ok": False, "message": "Bridge authentication failed. Ensure pairing key matches and device clocks are synced."})
             return
 
         try:
@@ -1674,6 +2160,18 @@ def open_project_from_tray(_icon=None, _item=None) -> None:
         speak("VS Code was not found.")
 
 
+def open_jarvis_hud(_icon=None, _item=None) -> None:
+    def _launch() -> None:
+        ok, _detail = start_brain_server()
+        url = f"{BRAIN_URL}/?mode=hud"
+        if not open_chrome(url):
+            webbrowser.open(url)
+        if not ok:
+            logging.warning("Opened HUD while brain server was still starting.")
+
+    threading.Thread(target=_launch, daemon=True).start()
+
+
 def exit_app(icon, _item=None) -> None:
     STOP_EVENT.set()
     icon.stop()
@@ -1705,6 +2203,10 @@ def build_menu() -> pystray.Menu:
             radio=True,
         ),
         pystray.Menu.SEPARATOR,
+        pystray.MenuItem(
+            "Open Jarvis AI HUD",
+            open_jarvis_hud,
+        ),
         pystray.MenuItem(
             "Open Masum AI Agent project",
             open_project_from_tray,

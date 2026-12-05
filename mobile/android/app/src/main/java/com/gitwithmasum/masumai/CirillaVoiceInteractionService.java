@@ -23,6 +23,7 @@ public class CirillaVoiceInteractionService extends VoiceInteractionService {
     private String persona = "cirilla";
     private VoiceCommandRouter router;
     private int consecutiveErrors = 0;
+    private boolean preferOnDevice = true;
     private static volatile boolean runtimeReady = false;
 
     @Override
@@ -98,6 +99,7 @@ public class CirillaVoiceInteractionService extends VoiceInteractionService {
                 recognizer = null;
             }
 
+            preferOnDevice = !preferOnDevice;
             startRecognizer();
         }, delayMs);
     }
@@ -108,10 +110,15 @@ public class CirillaVoiceInteractionService extends VoiceInteractionService {
         handler.post(() -> {
             try {
                 if (recognizer == null) {
-                    if (Build.VERSION.SDK_INT >= 31 &&
+                    if (preferOnDevice && Build.VERSION.SDK_INT >= 31 &&
                         SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-                        recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
-                    } else {
+                        try {
+                            recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+                        } catch (Throwable t) {
+                            recognizer = null;
+                        }
+                    }
+                    if (recognizer == null) {
                         recognizer = SpeechRecognizer.createSpeechRecognizer(this);
                     }
                     recognizer.setRecognitionListener(new Listener());
@@ -153,7 +160,8 @@ public class CirillaVoiceInteractionService extends VoiceInteractionService {
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
         }
 
-        intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        // Allow online or offline recognition so it doesn't fail if offline model is not downloaded
+        intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
         return intent;
     }
 

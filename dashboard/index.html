@@ -25,6 +25,7 @@
 
       <nav class="nav">
         <button class="nav-item active" data-target="overview">◈ Overview</button>
+        <button class="nav-item" data-target="hud">◉ AI Core HUD</button>
         <button class="nav-item" data-target="chat">⌁ Neural Chat</button>
         <button class="nav-item" data-target="agents">⬡ Agents</button>
         <button class="nav-item" data-target="automation">⟳ Automation</button>
@@ -85,11 +86,114 @@
             <div class="quick-grid">
               <button class="quick" id="gmailStatusBtn">Gmail status</button>
               <button class="quick" id="githubSummaryBtn">GitHub summary</button>
+              <button class="quick" data-target-jump="hud">Open AI Core HUD</button>
               <button class="quick" data-target-jump="automation">Automation center</button>
               <button class="quick" data-target-jump="research">Research vault</button>
             </div>
             <pre class="terminal-output" id="quickOutput">Ready.</pre>
           </article>
+        </div>
+      </section>
+
+      <section class="panel-view" id="hud">
+        <div class="hud-shell">
+          <aside class="hud-col hud-left">
+            <article class="glass hud-card">
+              <div class="hud-card-head">
+                <span class="tag">SYSTEM TELEMETRY</span>
+                <span class="hud-host" id="hudHost">LOCALHOST</span>
+              </div>
+              <div class="hud-meter">
+                <div class="hud-meter-label"><span>CPU LOAD</span><strong id="hudCpuVal">0%</strong></div>
+                <div class="hud-bar"><i id="hudCpuBar" style="width:0%"></i></div>
+              </div>
+              <div class="hud-meter">
+                <div class="hud-meter-label"><span>MEMORY</span><strong id="hudRamVal">0%</strong></div>
+                <div class="hud-bar"><i id="hudRamBar" style="width:0%"></i></div>
+              </div>
+              <div class="hud-meter">
+                <div class="hud-meter-label"><span>STORAGE</span><strong id="hudDiskVal">0%</strong></div>
+                <div class="hud-bar"><i id="hudDiskBar" style="width:0%"></i></div>
+              </div>
+              <div class="hud-kv"><span>UPTIME</span><strong id="hudUptime">00:00:00</strong></div>
+            </article>
+
+            <article class="glass hud-card">
+              <div class="hud-card-head">
+                <span class="tag">CONNECTED TOOLS</span>
+                <span class="hud-dot-live"></span>
+              </div>
+              <div class="hud-node-list" id="hudNodeList">
+                <div class="hud-node"><span>OLLAMA CORE</span><strong id="hudOllamaState">CHECKING</strong></div>
+                <div class="hud-node"><span>LOCAL WHISPER</span><strong id="hudSttState">CHECKING</strong></div>
+                <div class="hud-node"><span>GMAIL INTEL</span><strong id="hudGmailState">CHECKING</strong></div>
+                <div class="hud-node"><span>AUTOMATION</span><strong id="hudAutoState">0 ACTIVE</strong></div>
+              </div>
+            </article>
+          </aside>
+
+          <div class="hud-center">
+            <div class="hud-header-bar">
+              <span class="hud-pill" id="hudPersonaTag">CIRILLA AI CORE</span>
+              <span class="hud-pill hud-pill-dim" id="hudStateTag">STANDBY</span>
+            </div>
+
+            <button class="hud-core-btn" id="hudCoreBtn" type="button" aria-label="Activate Voice Core">
+              <span class="hud-ring hud-ring-outer"></span>
+              <span class="hud-ring hud-ring-mid"></span>
+              <span class="hud-ring hud-ring-inner"></span>
+              <span class="hud-core-center">
+                <strong id="hudCoreTitle">CIRILLA</strong>
+                <small id="hudCoreSub">TAP OR SAY HEY CIRILLA</small>
+              </span>
+            </button>
+
+            <div class="hud-wave-wrap glass">
+              <canvas id="hudWaveform" width="520" height="68"></canvas>
+            </div>
+
+            <div class="hud-dialog glass">
+              <div class="hud-dialog-user">
+                <span>YOU</span>
+                <p id="hudUserText">Waiting for voice command...</p>
+              </div>
+              <div class="hud-dialog-ai">
+                <span id="hudAiLabel">CIRILLA</span>
+                <p id="hudAiText">All systems nominal. Say "Hey Cirilla, how are you?" or tap the core to speak.</p>
+              </div>
+            </div>
+
+            <div class="hud-quick-prompts">
+              <button class="hud-chip" data-hud-prompt="Hey Cirilla, how are you?">How are you?</button>
+              <button class="hud-chip" data-hud-prompt="What's the time now?">What's the time?</button>
+              <button class="hud-chip" data-hud-prompt="Check my Gmail status">Gmail status</button>
+              <button class="hud-chip" data-hud-prompt="Give me a GitHub summary">GitHub summary</button>
+              <button class="hud-chip" data-hud-prompt="Good bye">Good bye</button>
+            </div>
+          </div>
+
+          <aside class="hud-col hud-right">
+            <article class="glass hud-card">
+              <div class="hud-card-head">
+                <span class="tag">VOICE &amp; PERSONA</span>
+              </div>
+              <div class="hud-controls">
+                <button class="secondary hud-ctrl-btn" id="hudToggleWake" type="button">Wake Mode: OFF</button>
+                <button class="secondary hud-ctrl-btn" id="hudToggleSpeak" type="button">Speak Replies: OFF</button>
+                <button class="secondary hud-ctrl-btn" id="hudSwitchPersona" type="button">Persona: Cirilla</button>
+                <button class="secondary hud-ctrl-btn" id="hudFullscreenBtn" type="button">Fullscreen HUD</button>
+              </div>
+            </article>
+
+            <article class="glass hud-card hud-log-card">
+              <div class="hud-card-head">
+                <span class="tag">LIVE ACTIVITY LOG</span>
+              </div>
+              <div class="hud-log" id="hudLog">
+                <div class="hud-log-item"><small>BOOT</small><span>HUD Core initialized.</span></div>
+              </div>
+            </article>
+          </aside>
         </div>
       </section>
 
