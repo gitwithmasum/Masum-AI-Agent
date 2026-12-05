@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#050b16">
+  <title>Masum AI Agent — Personal Jarvis &amp; Cirilla/Geralt AI OS</title>
+  <link rel="icon" type="image/webp" href="dashboard/masum-ai-agent-logo.webp">
+  <style>
+    :root {
+      --bg: #040914;
+      --panel: rgba(9, 20, 38, 0.85);
+      --border: rgba(103, 232, 255, 0.22);
+      --cyan: #67e8ff;
+      --green: #79f2b2;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: radial-gradient(circle at 50% 15%, #0b223d 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.55;
+      overflow-x: hidden;
+    }
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid rgba(103, 232, 255, 0.14);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand img {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .brand strong {
+      display: block;
+      font-size: 1.05rem;
+      letter-spacing: 0.14em;
+      color: var(--cyan);
+    }
+    .brand span {
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+    }
+    .nav-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+      color: #03111d;
+      border: none;
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.35);
+    }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 0 30px rgba(103, 232, 255, 0.55); }
+    .btn-ghost {
+      background: rgba(103, 232, 255, 0.08);
+      color: var(--cyan);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { background: rgba(103, 232, 255, 0.16); }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 28px;
+      align-items: center;
+      padding: 40px 0;
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      color: var(--green);
+      background: rgba(121, 242, 178, 0.1);
+      border: 1px solid rgba(121, 242, 178, 0.28);
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-size: clamp(1.9rem, 4vw, 2.75rem);
+      line-height: 1.15;
+      margin-bottom: 14px;
+      background: linear-gradient(90deg, #ffffff, #67e8ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      color: var(--muted);
+      font-size: 0.98rem;
+      margin-bottom: 22px;
+    }
+    .local-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 14px;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #fbbf24;
+      box-shadow: 0 0 8px #fbbf24;
+    }
+    .dot.online {
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    .hud-preview {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 20px;
+      border-radius: 20px;
+      background: radial-gradient(circle at 50% 42%, rgba(18, 60, 96, 0.55), var(--panel) 72%);
+      border: 1px solid var(--border);
+      box-shadow: 0 0 40px rgba(103, 232, 255, 0.1);
+    }
+    .core {
+      position: relative;
+      width: 200px;
+      height: 200px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+    }
+    .ring {
+      position: absolute;
+      border-radius: 50%;
+    }
+    .r1 { inset: 0; border: 2px dashed rgba(103, 232, 255, 0.5); animation: spin 18s linear infinite; }
+    .r2 { inset: 16px; border: 3px solid transparent; border-top-color: #67e8ff; border-bottom-color: #38bdf8; animation: spinRev 9s linear infinite; }
+    .r3 { inset: 32px; border: 1.5px solid rgba(121, 242, 178, 0.55); animation: pulse 2.4s ease-in-out infinite; }
+    .core-inner {
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(22, 74, 112, 0.92), rgba(5, 16, 30, 0.96));
+      border: 1px solid rgba(103, 232, 255, 0.6);
+      box-shadow: 0 0 26px rgba(103, 232, 255, 0.4);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .core-inner strong { font-size: 0.92rem; letter-spacing: 0.18em; color: #e0f7ff; }
+    .core-inner small { font-size: 0.56rem; letter-spacing: 0.12em; color: var(--cyan); margin-top: 4px; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes spinRev { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+    @keyframes pulse { 0%, 100% { transform: scale(0.96); opacity: 0.7; } 50% { transform: scale(1.04); opacity: 1; } }
+
+    canvas#wave {
+      width: 100%;
+      max-width: 340px;
+      height: 46px;
+      display: block;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+    }
+    .card span.tag {
+      font-size: 0.64rem;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      color: var(--cyan);
+      display: block;
+      margin-bottom: 6px;
+    }
+    .card h3 { font-size: 1.02rem; margin-bottom: 8px; }
+    .card p { font-size: 0.86rem; color: var(--muted); }
+
+    .setup-box {
+      margin-top: 24px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+    }
+    .setup-box h3 { font-size: 1rem; margin-bottom: 10px; color: var(--cyan); }
+    pre {
+      background: #02060f;
+      border: 1px solid rgba(103, 232, 255, 0.14);
+      border-radius: 10px;
+      padding: 14px;
+      font-size: 0.82rem;
+      color: #bae6fd;
+      overflow-x: auto;
+      margin-top: 8px;
+    }
+
+    @media (max-width: 860px) {
+      .hero { grid-template-columns: 1fr; }
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <img src="dashboard/masum-ai-agent-logo.webp" alt="Masum AI Agent">
+        <div>
+          <strong>MASUM AI AGENT</strong>
+          <span>LOCAL AI OS // CIRILLA &amp; GERALT</span>
+        </div>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-primary" href="http://127.0.0.1:8765/?mode=hud">Open Local Jarvis HUD</a>
+        <a class="btn btn-ghost" href="https://github.com/gitwithmasum/Masum-AI-Agent" target="_blank" rel="noopener">GitHub Repo</a>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div>
+        <span class="eyebrow">PRIVACY-FIRST PERSONAL AI</span>
+        <h1>Your Local Jarvis-Style AI Core for Windows &amp; Android</h1>
+        <p>
+          Voice-activated multi-agent assistant powered by local Ollama models, Faster-Whisper STT,
+          Gmail &amp; GitHub intelligence, persistent automation, and an authenticated Mobile ↔ Laptop bridge.
+        </p>
+        <div class="nav-actions">
+          <a class="btn btn-primary" href="http://127.0.0.1:8765/?mode=hud">Launch Local HUD (Port 8765)</a>
+          <a class="btn btn-ghost" href="https://github.com/gitwithmasum/Masum-AI-Agent/actions" target="_blank" rel="noopener">Download APK / Setup</a>
+        </div>
+        <div class="local-status" id="localStatus">
+          <span class="dot" id="localDot"></span>
+          <span id="localText">Checking local laptop brain at http://127.0.0.1:8765 ...</span>
+        </div>
+      </div>
+
+      <div class="hud-preview">
+        <div class="core">
+          <div class="ring r1"></div>
+          <div class="ring r2"></div>
+          <div class="ring r3"></div>
+          <div class="core-inner">
+            <strong>CIRILLA</strong>
+            <small>AI CORE HUD</small>
+          </div>
+        </div>
+        <canvas id="wave" width="340" height="46"></canvas>
+      </div>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <span class="tag">01 // JARVIS CORE HUD</span>
+        <h3>Real-Time Voice &amp; Telemetry</h3>
+        <p>Animated circular core, live audio waveform, CPU/RAM/Disk telemetry, and instant conversational voice responses.</p>
+      </article>
+      <article class="card">
+        <span class="tag">02 // MOBILE ↔ LAPTOP BRIDGE</span>
+        <h3>Smart Wi-Fi &amp; QR Pairing</h3>
+        <p>Speak to Cirilla/Geralt on Android in English or বাংলা to control laptop apps or query your local Ollama brain.</p>
+      </article>
+      <article class="card">
+        <span class="tag">03 // MULTI-AGENT TOOLS</span>
+        <h3>Gmail, GitHub &amp; Automation</h3>
+        <p>Automatic routing across General, Research, Developer, Gmail, and Data specialists with persistent SQLite memory.</p>
+      </article>
+    </section>
+
+    <section class="setup-box">
+      <h3>Run Locally on Your Laptop (Required for Live AI &amp; Voice)</h3>
+      <p style="font-size:0.86rem;color:var(--muted);">
+        GitHub Pages hosts this static portal. To activate the live Jarvis HUD, Ollama AI brain, and Mobile Bridge on your laptop:
+      </p>
+      <pre>git clone https://github.com/gitwithmasum/Masum-AI-Agent.git
+cd Masum-AI-Agent
+.\.venv\Scripts\python.exe desktop_companion.py</pre>
+      <p style="font-size:0.82rem;color:var(--muted);margin-top:10px;">
+        Then right-click the system tray icon → <strong>Open Jarvis AI HUD</strong> (or visit <code>http://127.0.0.1:8765/?mode=hud</code>).
+      </p>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("wave");
+      const ctx = canvas.getContext("2d");
+      let phase = 0;
+      function draw() {
+        const w = canvas.width, h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        phase += 0.07;
+        ctx.beginPath();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#67e8ff";
+        for (let x = 0; x <= w; x += 4) {
+          const env = Math.sin((x / w) * Math.PI);
+          const y = h / 2 + Math.sin(x * 0.05 + phase) * 14 * env;
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        requestAnimationFrame(draw);
+      }
+      draw();
+
+      fetch("http://127.0.0.1:8765/api/status", { mode: "cors" })
+        .then((r) => r.ok ? r.json() : Promise.reject())
+        .then(() => {
+          document.getElementById("localDot").classList.add("online");
+          document.getElementById("localText").textContent = "Local AI Brain is ONLINE on your laptop — click 'Open Local Jarvis HUD' above!";
+        })
+        .catch(() => {
+          document.getElementById("localText").textContent = "Local brain offline in this browser. Start desktop_companion.py or dashboard.py on your laptop.";
+        });
+    })();
+  </script>
+</body>
+</html>
